@@ -44,6 +44,36 @@ def read_from_psplib_file(file_path: str) -> "RCPSP":
     return RCPSP(num_tasks, duration, resource_requirements, resource_capacity, precedences, horizon)
 
 
+def critical_path_length(rcpsp: "RCPSP") -> int:
+    """Longest precedence path (a valid lower bound on the makespan)."""
+    successors: dict[int, list[int]] = {i: [] for i in range(rcpsp.num_tasks)}
+    indegree = [0] * rcpsp.num_tasks
+    for pred, suc in rcpsp.precedences:
+        successors[pred].append(suc)
+        indegree[suc] += 1
+
+    earliest_start = [0] * rcpsp.num_tasks
+    stack = [i for i in range(rcpsp.num_tasks) if indegree[i] == 0]
+    order: list[int] = []
+    while stack:
+        task = stack.pop()
+        order.append(task)
+        for suc in successors[task]:
+            indegree[suc] -= 1
+            if indegree[suc] == 0:
+                stack.append(suc)
+
+    if len(order) != rcpsp.num_tasks:
+        raise ValueError("The precedence graph contains a cycle!")
+
+    for task in order:
+        finish = earliest_start[task] + rcpsp.duration[task]
+        for suc in successors[task]:
+            earliest_start[suc] = max(earliest_start[suc], finish)
+
+    return max(earliest_start[i] + rcpsp.duration[i] for i in range(rcpsp.num_tasks))
+
+
 def read_durations(lines: list[str], num_tasks: int) -> list[int]:
     duration_lines_start = 18 + num_tasks + 4
     if "DURATIONS" not in lines[duration_lines_start - 3]:

@@ -1,0 +1,255 @@
+\documentclass[aspectratio=169]{beamer}
+
+\usepackage{booktabs}
+\usepackage{amsmath}
+
+\usetheme{Madrid}
+\usecolortheme{default}
+\definecolor{accent}{HTML}{0B6E99}
+\setbeamercolor{structure}{fg=accent}
+\setbeamertemplate{navigation symbols}{}
+
+\title[RCPSP]{Scheduling Construction Projects}
+\subtitle{From a vague statement to a solved RCPSP}
+\author{Modelling Workshop -- Master's project}
+\date{\today}
+
+\begin{document}
+
+\begin{frame}
+  \titlepage
+\end{frame}
+
+\begin{frame}{Outline}
+  \tableofcontents
+\end{frame}
+
+\section{The problem}
+
+\begin{frame}{The user's request}
+  \begin{quote}
+    ``I want to build a mathematical program that schedules construction
+    projects in the best possible way.''
+  \end{quote}
+  \begin{itemize}
+    \item No objective, no data, no constraints -- not yet a mathematical problem.
+    \item Modelling starts with \textbf{questions}, not with formulas.
+    \item After the dialogue: fixed-duration tasks, precedences, renewable
+          resources with constant capacity, 24/7 availability, minimise the
+          project finish time.
+  \end{itemize}
+\end{frame}
+
+\begin{frame}{Turning vagueness into a specification}
+  \begin{columns}[T]
+    \begin{column}{0.55\textwidth}
+      \textbf{Order of the questions}
+      \begin{enumerate}
+        \item Purpose and user of the schedule
+        \item What is a project? Tasks, durations, preemption?
+        \item Precedences and deadlines
+        \item Resources: types, capacities, renewability
+        \item Demands, execution modes, calendars
+        \item What does ``best'' mean?
+        \item Data, scale, output, validation
+      \end{enumerate}
+    \end{column}
+    \begin{column}{0.45\textwidth}
+      \textbf{Why this order}
+      \begin{itemize}
+        \item The objective depends on the project structure.
+        \item Resource questions need a task list first.
+        \item Calendars depend on resources and tasks.
+        \item Solver and time limit depend on scale.
+        \item Output depends on the decision to support.
+      \end{itemize}
+    \end{column}
+  \end{columns}
+\end{frame}
+
+\section{Formulation}
+
+\begin{frame}{The RCPSP formulation}
+  \textbf{Sets and parameters}
+  \begin{itemize}
+    \item $V$ tasks (dummy source and sink), $A$ precedence arcs, $R$ renewable resources
+    \item $p_i$ duration, $b_{i,r}$ demand, $B_r$ capacity, $H$ horizon
+  \end{itemize}
+  \textbf{Variables}
+  \begin{itemize}
+    \item $S_i$ start time (or $x_{i,t}$ start indicators), $F_i = S_i + p_i$,
+          $C_{\max} = \max_i F_i$
+  \end{itemize}
+  \begin{align*}
+    \text{minimise } & C_{\max} \\
+    \text{s.t. } & S_j \ge S_i + p_i && \forall (i,j) \in A \\
+    & \sum_i b_{i,r}\,\mathbb{1}[S_i \le t < F_i] \le B_r && \forall r, t \\
+    & C_{\max} \ge F_i && \forall i
+  \end{align*}
+\end{frame}
+
+\begin{frame}{Three ways to solve the same model}
+  \begin{columns}[T]
+    \begin{column}{0.5\textwidth}
+      \textbf{MIP} -- time-indexed binaries $x_{i,t}$
+      \begin{itemize}
+        \item one binary per task and time unit
+        \item resource rows for every time point
+        \item LP relaxation + branch and bound
+      \end{itemize}
+    \end{column}
+    \begin{column}{0.5\textwidth}
+      \textbf{CP} -- interval variables
+      \begin{itemize}
+        \item $I_i$ with start, size, end
+        \item \texttt{Cumulative} global constraint
+        \item propagation + dedicated search
+      \end{itemize}
+    \end{column}
+  \end{columns}
+  \vspace{1em}
+  CP Optimizer (IBM, commercial) and OR-Tools CP-SAT (open source) share the CP
+  view; HiGHS represents open-source MIP.
+\end{frame}
+
+\section{Implementation}
+
+\begin{frame}{What had to be fixed / completed}
+  \begin{itemize}
+    \item \textbf{MIP resource constraint}: the skeleton summed starts
+          $[t,\,t{+}p_i{-}1]$ instead of tasks active at $t$
+          ($[t{-}p_i{+}1,\,t]$). Not equivalent when durations differ.
+    \item \textbf{CP Optimizer}: intervals, precedences, pulse-based resource
+          profiles, makespan objective.
+    \item \textbf{OR-Tools}: the skeleton used CP Optimizer functions that do
+          not exist in OR-Tools -- rewritten with \texttt{NewIntervalVar},
+          \texttt{AddCumulative}, \texttt{Minimize}.
+    \item \textbf{Validation}: every schedule checked for precedences, capacity,
+          horizon and objective consistency.
+    \item \textbf{Open-source MIP baseline}: the free CPLEX edition refuses even
+          j30 (4930 variables $>$ 1000).
+  \end{itemize}
+\end{frame}
+
+\section{Experiments}
+
+\begin{frame}{Experimental design}
+  \begin{itemize}
+    \item \textbf{Instances}: PSPLIB j30, j60, j90, j120 -- 10 each (40 total).
+    \item \textbf{Time limits}: 10\,s and 120\,s, identical for every solver.
+    \item \textbf{Solvers}: MIP (HiGHS), CP Optimizer, OR-Tools CP-SAT.
+    \item \textbf{Metrics}: feasible \%, proven-optimal \%, solver gap,
+          reference gap (best objective found), runtime, validity.
+    \item One thread/worker per run, no warm starts, default settings.
+    \item 240 runs in total; every result validated independently.
+  \end{itemize}
+\end{frame}
+
+\begin{frame}{Results: proven-optimal percentage}
+  \centering
+  \begin{tabular}{lrrr}
+    \toprule
+    Time limit / set & MIP (HiGHS) & CP Optimizer & CP-SAT \\
+    \midrule
+    10\,s, j30 & 0 & 100 & 100 \\
+    10\,s, j60 & 0 & 100 & 100 \\
+    10\,s, j90 & 0 & 100 & 100 \\
+    10\,s, j120 & 0 & 70 & 70 \\
+    \midrule
+    120\,s, j30 & 100 & 100 & 100 \\
+    120\,s, j60 & 10 & 100 & 100 \\
+    120\,s, j90 & 0 & 100 & 100 \\
+    120\,s, j120 & 0 & 90 & 80 \\
+    \bottomrule
+  \end{tabular}
+  \vspace{1em}
+
+  {\small All CP runs found a feasible solution; all 171 feasible schedules were valid.
+  CP: 37/40 optimal at 10\,s, 39/40 (CP Optimizer) and 38/40 (CP-SAT) at 120\,s.}
+\end{frame}
+
+\begin{frame}{Results: MIP}
+  \begin{itemize}
+    \item 10\,s: \textbf{no feasible solution} on any of the 40 instances;
+          all runs hit the limit.
+    \item 120\,s: 11/40 solved (27.5\%): all j30 (21--69\,s), one j60,
+          no j90/j120; 29 runs hit the limit.
+    \item Model size grows with $n \times H$ (4930 binaries for j30, about
+          $15\times$ more for j120) and the LP bound is weak.
+    \item The free CPLEX edition cannot even model j30 (1000-variable limit).
+  \end{itemize}
+  \vspace{1em}
+  \textbf{MIP is not a suitable engine for this software.}
+\end{frame}
+
+\begin{frame}{Results: CP Optimizer vs OR-Tools}
+  \begin{itemize}
+    \item j30--j90: both solvers fully optimal, median time below 1\,s.
+    \item j120 at 120\,s: CP Optimizer 9/10, CP-SAT 8/10.
+    \item On the open j120 instances CP Optimizer found better incumbents
+          (105 vs 106, proven optimal at 82\,s; 126 vs 127).
+    \item Mean j120 gap, 10\,s $\to$ 120\,s: CP Optimizer $0.028 \to 0.010$,
+          CP-SAT $0.032 \to 0.017$.
+  \end{itemize}
+  \vspace{1em}
+  CP Optimizer has a small edge on the largest instances -- at the price of a
+  licence.
+\end{frame}
+
+\begin{frame}{Working calendars (optional)}
+  \begin{itemize}
+    \item All tasks share Monday--Friday 09:00--17:00: scheduling in
+          \emph{working hours} is exactly the original RCPSP.
+    \item The working-time to calendar-time map is increasing, so the optimal
+          schedule does not change -- only reporting does.
+    \item j30 example: 43 working hours (Mon 09:00 start) finish on Monday
+          12:00, i.e.\ 171 elapsed hours; the ratio approaches $168/40 = 4.2$.
+    \item Different calendars per task/resource would require explicit
+          availability (MIP $B_r(t)$, CP intensity functions, CP-SAT segment
+          decomposition) and would enlarge every model.
+  \end{itemize}
+\end{frame}
+
+\section{Answers and recommendation}
+
+\begin{frame}{The four questions}
+  \begin{enumerate}
+    \item \textbf{Is MIP suitable?} No: no feasible solution at 10\,s, only j30
+          at 120\,s, plus licensing limits.
+    \item \textbf{Is CP better?} Yes: 100\% feasible, $>$92\% optimal at 10\,s,
+          all j30--j90 optimal.
+    \item \textbf{CP Optimizer or OR-Tools?} OR-Tools first (free, open source,
+          nearly identical); CP Optimizer as an optional upgrade for large instances.
+    \item \textbf{Calendars?} With a uniform calendar the problem is unchanged in
+          working time; only heterogeneous calendars require a larger model.
+  \end{enumerate}
+\end{frame}
+
+\begin{frame}{Recommendation}
+  \begin{block}{Use constraint programming}
+    OR-Tools CP-SAT as the default engine, CP Optimizer as an optional backend
+    for large projects. Do not build the product on a time-indexed MIP.
+  \end{block}
+  \textbf{Why software instead of manual scheduling?}
+  \begin{itemize}
+    \item Guarantees a feasible schedule for all precedences and resources.
+    \item Optimises the project finish time and quantifies the remaining gap.
+    \item Re-plans in seconds for what-if scenarios; a human cannot.
+    \item Prevents costly errors such as resource overloads and violated precedences.
+  \end{itemize}
+\end{frame}
+
+\begin{frame}{Conclusion}
+  \begin{itemize}
+    \item From one vague sentence to a formally specified, validated and
+          benchmarked tool.
+    \item Time-indexed MIP does not scale; CP does, and CP-SAT is the best
+          free option.
+    \item The calendar extension is a reporting issue for a uniform calendar and
+          a genuine modelling extension otherwise.
+  \end{itemize}
+  \vspace{1em}
+  \centering\Large Questions?
+\end{frame}
+
+\end{document}

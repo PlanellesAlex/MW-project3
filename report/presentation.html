@@ -1,0 +1,253 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Scheduling Construction Projects &mdash; RCPSP</title>
+<style>
+  :root { --ink:#1d2330; --muted:#5d6778; --accent:#0b6e99; --bg:#f6f7f9; }
+  * { box-sizing: border-box; }
+  html, body { margin:0; height:100%; background:#11151c; font-family: "Segoe UI", Helvetica, Arial, sans-serif; color:var(--ink); }
+  .deck { height:100%; display:flex; align-items:center; justify-content:center; }
+  .slide { display:none; width:min(1100px, 92vw); aspect-ratio:16/9; background:var(--bg);
+           border-radius:14px; padding:48px 58px; box-shadow:0 24px 70px rgba(0,0,0,.55);
+           flex-direction:column; overflow:hidden; }
+  .slide.active { display:flex; }
+  h1 { font-size:2.15em; margin:0 0 .35em; color:var(--accent); line-height:1.15; }
+  h2 { font-size:1.65em; margin:0 0 .5em; color:var(--accent); }
+  p, li { font-size:1.05em; line-height:1.45; }
+  ul { margin:.2em 0 .4em 1.1em; padding:0; }
+  li { margin:.28em 0; }
+  .sub { color:var(--muted); font-size:.92em; }
+  .cols { display:flex; gap:34px; flex:1; min-height:0; }
+  .col { flex:1; min-width:0; }
+  .big { font-size:2.6em; color:var(--accent); font-weight:700; }
+  table { border-collapse:collapse; width:100%; font-size:.78em; }
+  th, td { padding:.32em .5em; border-bottom:1px solid #c9cfda; text-align:left; }
+  th { color:var(--accent); }
+  code { font-family: ui-monospace, Menlo, Consolas, monospace; background:#e8ecf2; padding:0 .22em; border-radius:3px; font-size:.92em; }
+  figure { margin:0; display:flex; flex-direction:column; align-items:center; }
+  figure img { max-width:100%; max-height:340px; }
+  figcaption { font-size:.78em; color:var(--muted); margin-top:.3em; }
+  .tag { display:inline-block; background:var(--accent); color:#fff; border-radius:999px;
+         padding:.12em .7em; font-size:.72em; letter-spacing:.04em; text-transform:uppercase; margin-bottom:1em; }
+  .footer { position:absolute; }
+  .quote { border-left:4px solid var(--accent); padding:.3em 0 .3em 1em; color:var(--muted); font-style:italic; font-size:1.05em; }
+  .nav { position:fixed; bottom:14px; right:20px; color:#8b93a3; font-size:.8em; }
+  .two-big { display:flex; gap:26px; align-items:center; }
+  .pill { background:#fff; border:1px solid #d6dce6; border-radius:10px; padding:14px 18px; flex:1; }
+  .pill b { color:var(--accent); }
+</style>
+</head>
+<body>
+<div class="deck">
+
+  <section class="slide active">
+    <span class="tag">Modelling Workshop &middot; Master's project</span>
+    <h1>Scheduling Construction Projects</h1>
+    <p class="sub">From a vague statement to a solved RCPSP</p>
+    <p style="margin-top:auto">MIP &nbsp;&middot;&nbsp; CP Optimizer &nbsp;&middot;&nbsp; OR-Tools CP-SAT</p>
+  </section>
+
+  <section class="slide">
+    <h2>The user's request</h2>
+    <div class="quote">&ldquo;I want to build a mathematical program that schedules construction projects in the best possible way.&rdquo;</div>
+    <ul style="margin-top:1.2em">
+      <li>No objective, no data, no constraints &mdash; not yet a mathematical problem.</li>
+      <li>Modelling starts with <b>questions</b>, not with formulas.</li>
+      <li>After the dialogue: fixed-duration tasks, precedences, renewable resources with constant capacity, 24/7 availability, minimise project finish time.</li>
+    </ul>
+  </section>
+
+  <section class="slide">
+    <h2>Turning vagueness into a specification</h2>
+    <div class="cols">
+      <div class="col">
+        <p><b>Order of the questions</b></p>
+        <ul>
+          <li>Purpose and user of the schedule</li>
+          <li>What is a project? Tasks, durations, preemption?</li>
+          <li>Precedences and deadlines</li>
+          <li>Resources: types, capacities, renewability</li>
+          <li>Demands, execution modes, calendars</li>
+          <li>What does &ldquo;best&rdquo; mean?</li>
+          <li>Data, scale, output, validation</li>
+        </ul>
+      </div>
+      <div class="col">
+        <p><b>Why this order</b></p>
+        <ul>
+          <li>The objective depends on the project structure.</li>
+          <li>Resource questions only make sense once tasks exist.</li>
+          <li>Calendars depend on resources and tasks.</li>
+          <li>Solver and time limit depend on scale.</li>
+          <li>Output depends on the decision the user makes.</li>
+        </ul>
+        <p class="sub">Each answer narrows the later questions; asking them in the other order would produce irrelevant or unanswerable questions.</p>
+      </div>
+    </div>
+  </section>
+
+  <section class="slide">
+    <h2>The RCPSP formulation</h2>
+    <div class="cols">
+      <div class="col">
+        <p><b>Sets and parameters</b></p>
+        <ul>
+          <li><code>V</code> tasks (dummy source and sink)</li>
+          <li><code>A</code> precedence arcs</li>
+          <li><code>R</code> renewable resources</li>
+          <li><code>p_i</code> duration, <code>b_i,r</code> demand, <code>B_r</code> capacity, <code>H</code> horizon</li>
+        </ul>
+      </div>
+      <div class="col">
+        <p><b>Decision and derived variables</b></p>
+        <ul>
+          <li><code>S_i</code> start time (or <code>x_i,t</code> start indicators)</li>
+          <li><code>F_i = S_i + p_i</code> finish</li>
+          <li><code>C_max = max_i F_i</code> makespan</li>
+        </ul>
+      </div>
+    </div>
+    <p style="margin-top:.6em"><b>minimise</b> <code>C_max</code> &nbsp; s.t. &nbsp; <code>S_j &ge; S_i + p_i</code> on arcs, &nbsp; <code>&sum; b_i,r [S_i &le; t &lt; F_i] &le; B_r</code> at every time <code>t</code>, &nbsp; <code>C_max &ge; F_i</code>.</p>
+  </section>
+
+  <section class="slide">
+    <h2>Three ways to solve the same model</h2>
+    <div class="cols">
+      <div class="col">
+        <p><b>MIP</b> &mdash; time-indexed binaries <code>x_i,t</code></p>
+        <ul><li>One binary per task and time unit</li><li>Resource rows for every time point</li><li>LP relaxation + branch and bound</li></ul>
+      </div>
+      <div class="col">
+        <p><b>CP</b> &mdash; interval variables</p>
+        <ul><li><code>I_i</code> with start, size, end</li><li><code>Cumulative</code> global constraint</li><li>Propagation + dedicated search</li></ul>
+      </div>
+    </div>
+    <p class="sub" style="margin-top:.8em">CP Optimizer (IBM, commercial) and OR-Tools CP-SAT (open source) share the CP view; HiGHS represents open-source MIP.</p>
+  </section>
+
+  <section class="slide">
+    <h2>What had to be fixed / completed</h2>
+    <ul>
+      <li><b>MIP resource constraint</b>: the skeleton summed starts <code>[t, t+p_i-1]</code> instead of tasks active at <code>t</code> (<code>[t-p_i+1, t]</code>). Not equivalent when durations differ.</li>
+      <li><b>CP Optimizer</b>: intervals, precedences, pulse-based resource profiles, makespan objective.</li>
+      <li><b>OR-Tools</b>: the skeleton used CP Optimizer functions that do not exist in OR-Tools &mdash; rewritten with <code>NewIntervalVar</code>, <code>AddCumulative</code>, <code>Minimize</code>.</li>
+      <li><b>Validation</b>: every schedule checked for precedences, resource capacity, horizon and objective consistency.</li>
+      <li><b>Open-source MIP baseline</b>: the free CPLEX edition refuses even j30 (4930 variables &gt; 1000).</li>
+    </ul>
+  </section>
+
+  <section class="slide">
+    <h2>Experimental design</h2>
+    <div class="two-big">
+      <div class="pill"><b>Instances</b><br>PSPLIB j30, j60, j90, j120 &mdash; 10 each (40)</div>
+      <div class="pill"><b>Time limits</b><br>10 s and 120 s, identical for all solvers</div>
+      <div class="pill"><b>Metrics</b><br>feasible %, optimal %, gap, runtime, validity</div>
+    </div>
+    <ul style="margin-top:1em">
+      <li>One thread/worker per run, no warm starts, default solver settings.</li>
+      <li>Reference gap against the best objective found for each instance (no optimal values shipped).</li>
+      <li>Every result validated independently of the solver.</li>
+    </ul>
+  </section>
+
+  <section class="slide">
+    <h2>Results: proven-optimal percentage</h2>
+    <table>
+      <tr><th>Time limit / set</th><th>MIP (HiGHS)</th><th>CP Optimizer</th><th>CP-SAT</th></tr>
+      <tr><td>10 s &middot; j30</td><td>0</td><td>100</td><td>100</td></tr>
+      <tr><td>10 s &middot; j60</td><td>0</td><td>100</td><td>100</td></tr>
+      <tr><td>10 s &middot; j90</td><td>0</td><td>100</td><td>100</td></tr>
+      <tr><td>10 s &middot; j120</td><td>0</td><td>70</td><td>70</td></tr>
+      <tr><td>120 s &middot; j30</td><td>100</td><td>100</td><td>100</td></tr>
+      <tr><td>120 s &middot; j60</td><td>10</td><td>100</td><td>100</td></tr>
+      <tr><td>120 s &middot; j90</td><td>0</td><td>100</td><td>100</td></tr>
+      <tr><td>120 s &middot; j120</td><td>0</td><td>90</td><td>80</td></tr>
+    </table>
+    <p class="sub">All CP runs found a feasible solution; all 171 feasible schedules were valid.
+      CP: 37/40 optimal at 10 s, 39/40 (CP Optimizer) and 38/40 (CP-SAT) at 120 s.</p>
+  </section>
+
+  <section class="slide">
+    <h2>Results: MIP does not scale</h2>
+    <div class="cols">
+      <div class="col">
+        <ul>
+          <li><b>10 s</b>: no feasible solution on any of the 40 instances; all runs hit the limit.</li>
+          <li><b>120 s</b>: 11/40 solved (27.5%) &mdash; all j30 (21&ndash;69 s), one j60, no j90/j120.</li>
+          <li>Model size grows with <code>n &times; H</code> (4930 binaries for j30, ~15&times; more for j120) and the LP bound is weak.</li>
+          <li>The free CPLEX edition cannot even model j30 (1000-variable limit).</li>
+        </ul>
+      </div>
+      <div class="col">
+        <figure>
+          <img src="figures/fig_optimal_by_size.png" alt="optimal percentage by size">
+          <figcaption>Proven-optimal percentage by instance set, solver and time limit.</figcaption>
+        </figure>
+      </div>
+    </div>
+  </section>
+
+  <section class="slide">
+    <h2>Results: CP Optimizer vs OR-Tools</h2>
+    <ul>
+      <li>j30&ndash;j90: both solvers fully optimal, median time below 1 s.</li>
+      <li>j120 at 120 s: CP Optimizer 9/10, CP-SAT 8/10.</li>
+      <li>On the open j120 instances CP Optimizer found better incumbents (105 vs 106, proven optimal at 82 s; 126 vs 127).</li>
+      <li>Mean j120 gap, 10 s &rarr; 120 s: CP Optimizer 0.028 &rarr; 0.010, CP-SAT 0.032 &rarr; 0.017.</li>
+    </ul>
+    <p class="sub">CP Optimizer has a small edge on the largest instances &mdash; at the price of a licence.</p>
+  </section>
+
+  <section class="slide">
+    <h2>Working calendars (optional)</h2>
+    <ul>
+      <li>All tasks share Monday&ndash;Friday 09:00&ndash;17:00: scheduling in <i>working hours</i> is exactly the original RCPSP.</li>
+      <li>The working-time to calendar-time map is increasing, so the optimal schedule does not change &mdash; only reporting does.</li>
+      <li>j30 example: 43 working hours (Mon 09:00 start) finish on Monday 12:00, i.e. 171 elapsed hours; the ratio approaches 168/40 = 4.2.</li>
+      <li>Different calendars per task/resource would require explicit availability (MIP <code>B_r(t)</code>, CP intensity, CP-SAT segments) and enlarge every model.</li>
+    </ul>
+  </section>
+
+  <section class="slide">
+    <h2>The four questions</h2>
+    <ul>
+      <li><b>Is MIP suitable?</b> No: no feasible solution at 10 s, only j30 at 120 s, plus licensing limits.</li>
+      <li><b>Is CP better?</b> Yes: 100% feasible, &gt;92% optimal at 10 s, all j30&ndash;j90 optimal.</li>
+      <li><b>CP Optimizer or OR-Tools?</b> OR-Tools first (free, open source, nearly identical); CP Optimizer as an optional upgrade for large instances.</li>
+      <li><b>Calendars?</b> With a uniform calendar the problem is unchanged in working time; only heterogeneous calendars need a larger model.</li>
+    </ul>
+  </section>
+
+
+  <section class="slide">
+    <h2>Recommendation</h2>
+    <div class="quote" id="recommendation">Use constraint programming: OR-Tools CP-SAT as the default engine, CP Optimizer as an optional backend for large projects. Do not build the product on a time-indexed MIP.</div>
+    <ul style="margin-top:1em">
+      <li>Guarantees a feasible schedule for all precedences and resources.</li>
+      <li>Optimises the project finish time and quantifies the remaining gap.</li>
+      <li>Re-plans in seconds for what-if scenarios; a human cannot.</li>
+    </ul>
+  </section>
+
+</div>
+<div class="nav">&larr; &rarr; / space &nbsp;&middot;&nbsp; <span id="counter"></span></div>
+<script>
+  const slides = [...document.querySelectorAll('.slide')];
+  let index = 0;
+  const counter = document.getElementById('counter');
+  function show(i) {
+    index = Math.max(0, Math.min(slides.length - 1, i));
+    slides.forEach((s, k) => s.classList.toggle('active', k === index));
+    counter.textContent = `${index + 1} / ${slides.length}`;
+  }
+  document.addEventListener('keydown', e => {
+    if (['ArrowRight', 'ArrowDown', ' ', 'PageDown'].includes(e.key)) { e.preventDefault(); show(index + 1); }
+    if (['ArrowLeft', 'ArrowUp', 'PageUp'].includes(e.key)) { e.preventDefault(); show(index - 1); }
+    if (e.key === 'Home') show(0);
+    if (e.key === 'End') show(slides.length - 1);
+  });
+  show(0);
+</script>
+</body>
+</html>

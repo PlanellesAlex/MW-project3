@@ -1,0 +1,21 @@
+\begin{tabular}{llrrrrr}
+\toprule
+Solver & Size & Feasible \% & Optimal \% & Mean gap & Mean ref. gap & Med. time (s) \\
+\midrule
+CP Optimizer & j30 & 100 & 100 & 0.000 & 0.000 & 0.1 \\
+OR-Tools CP-SAT & j30 & 100 & 100 & 0.000 & 0.000 & 0.1 \\
+MIP (HiGHS) & j30 & 100 & 100 & 0.000 & 0.000 & 32.4 \\
+\midrule
+CP Optimizer & j60 & 100 & 100 & 0.000 & 0.000 & 0.1 \\
+OR-Tools CP-SAT & j60 & 100 & 100 & 0.000 & 0.000 & 0.1 \\
+MIP (HiGHS) & j60 & 10 & 10 & 0.000 & 0.000 & 126.8 \\
+\midrule
+CP Optimizer & j90 & 100 & 100 & 0.000 & 0.000 & 0.5 \\
+OR-Tools CP-SAT & j90 & 100 & 100 & 0.000 & 0.000 & 0.3 \\
+MIP (HiGHS) & j90 & 0 & 0 & -- & -- & 133.1 \\
+\midrule
+CP Optimizer & j120 & 100 & 90 & 0.010 & 0.000 & 6.6 \\
+OR-Tools CP-SAT & j120 & 100 & 80 & 0.017 & 0.002 & 3.1 \\
+MIP (HiGHS) & j120 & 0 & 0 & -- & -- & 142.2 \\
+\bottomrule
+\end{tabular}

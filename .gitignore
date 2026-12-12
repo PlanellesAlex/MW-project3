@@ -1,4 +1,5 @@
 .DS_Store
 .idea/
 output/*
-__pycache__/
+__pycache__/.venv/
+.pytest_cache/
