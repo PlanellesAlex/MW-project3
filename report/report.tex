@@ -1,14 +1,19 @@
 \documentclass[11pt,a4paper]{article}
 
 \usepackage[margin=2.4cm]{geometry}
-\usepackage{amsmath,amssymb}
+\usepackage[utf8]{inputenc}
+\usepackage[T1]{fontenc}
+\usepackage{amsmath,amssymb,amsthm}
 \usepackage{booktabs}
+\usepackage{tabularx}
 \usepackage{graphicx}
+\usepackage{subcaption}
 \usepackage{xcolor}
 \usepackage{caption}
 \usepackage{float}
 \usepackage{enumitem}
 \usepackage{hyperref}
+\usepackage{cleveref}
 \usepackage{listings}
 
 \hypersetup{colorlinks=true, linkcolor=blue!50!black, urlcolor=blue!50!black}
@@ -16,8 +21,14 @@
 \lstset{basicstyle=\ttfamily\small, breaklines=true, frame=single,
         backgroundcolor=\color{gray!7}, columns=fullflexible}
 
+% Notation macros, kept consistent throughout the report.
+\newcommand{\Tasks}{\mathcal{V}}
+\newcommand{\Res}{\mathcal{R}}
+\newcommand{\Prec}{\mathcal{A}}
+\newcommand{\Cmax}{C_{\max}}
+
 \title{Scheduling Construction Projects:\\ From a Vague Statement to a Solved RCPSP}
-\author{Modelling Workshop -- Master's Project}
+\author{Alex Planelles \& Guillem Sans \& August Ramberg-Gomez}
 \date{\today}
 
 \begin{document}
@@ -27,10 +38,10 @@
 A user asks for software that schedules construction projects ``in the best possible
 way''. This report documents how that vague request was turned into a precise
 specification, how the resulting Resource-Constrained Project Scheduling Problem
-(RCPSP) was formulated mathematically, how three solution approaches were implemented
-and compared on the PSPLIB benchmark instances, and which approach we recommend.
-The emphasis is on the modelling decisions and on the evidence behind the
-recommendation rather than on a single number.
+(RCPSP) was formulated mathematically, how the solution approaches (time-indexed MIP,
+CP Optimizer and OR-Tools CP-SAT) were implemented and compared on the PSPLIB
+benchmark instances, and which approach we recommend. The emphasis is on the modelling
+decisions and on the evidence behind the recommendation rather than on a single number.
 \end{abstract}
 
 \tableofcontents
@@ -38,6 +49,7 @@ recommendation rather than on a single number.
 
 % =====================================================================
 \section{Introduction}
+\label{sec:intro}
 
 The project starts from a deliberately vague statement. A user with a
 non-mathematical background says:
@@ -70,8 +82,8 @@ given that:
 \end{quote}
 
 This is exactly the classical \emph{Resource-Constrained Project Scheduling
-Problem} (RCPSP), one of the best studied combinatorial optimisation problems in
-operations research.
+Problem} (RCPSP) \cite{pritsker,psplib}, one of the best studied combinatorial
+optimisation problems in operations research.
 
 \paragraph{Goals of the project.}
 \begin{enumerate}[label=(\arabic*)]
@@ -84,164 +96,235 @@ operations research.
         at two time limits and four instance sizes, and recommend an approach.
 \end{enumerate}
 
+The rest of the report follows this plan: \Cref{sec:questions} derives the
+specification, \Cref{sec:formulation} formulates it, \Cref{sec:implementation}
+describes the implementation, \Cref{sec:methodology} and \Cref{sec:results} report
+the experiments, \Cref{sec:discussion} answers the assignment's questions,
+\Cref{sec:recommendation} recommends an approach, \Cref{sec:calendar} discusses the
+optional calendar extension, and the appendix collects reproduction details.
+
 % =====================================================================
 \section{From the vague statement to a specification}
 \label{sec:questions}
 
-The questions below are listed in the order in which they would be asked. The order
-is not arbitrary: each answer constrains which later questions make sense. For
-example, asking about calendars before knowing whether tasks are preemptive or
-whether resources are renewable would be premature.
+\subsection{Approach}
+The first task is to determine the scope of the optimisation problem so that it can
+be stated precisely. We ask the user a series of questions that identify the
+components of the problem: the decision variables, the objective, the constraints,
+and the data describing an instance. Although presented as a single round, this is
+in practice an iterative dialogue.
 
-\begin{enumerate}[label=\textbf{Q\arabic*.}, leftmargin=*]
-  \item \textbf{What decision will the schedule support, and who will use it?}
-        \emph{Why first:} it determines whether we need a provably optimal schedule,
-        a quick feasible one, or an interactive what-if tool.
-        \emph{Answer:} a planning tool for project managers; optimality is desirable,
-        but a good solution within a time limit is acceptable.
-
-  \item \textbf{What is one ``project''?} Is it a single project or a portfolio of
-        independent projects? \emph{Why:} a portfolio is a multi-project extension,
-        a single project is the standard RCPSP. \emph{Answer:} one project at a time.
-
-  \item \textbf{What are the tasks, and are their durations fixed and known?}
-        Can tasks be interrupted or split? \emph{Why:} preemption changes the model
-        class. \emph{Answer:} fixed-duration, non-preemptive tasks.
-
-  \item \textbf{Which tasks must precede which others?} Are there delays, deadlines,
-        or optional tasks? \emph{Why:} precedences define the feasible search space
-        (and can contain cycles, which must be ruled out). \emph{Answer:} a
-        precedence DAG, no delays or optional tasks.
-
-  \item \textbf{Which resources exist, and are they renewable?} Can capacity change
-        over time? \emph{Why:} renewable versus non-renewable resources lead to
-        different constraints. \emph{Answer:} renewable resources with constant
-        capacity.
-
-  \item \textbf{How much of each resource does every task need, and can a task be
-        executed in several alternative modes?} \emph{Why:} multiple modes turn the
-        problem into the harder MRCPSP. \emph{Answer:} one mode per task.
-
-  \item \textbf{Are resources available around the clock, or do they follow
-        calendars (working hours, shifts, holidays)?}
-        \emph{Why:} calendars change durations and makespan reporting.
-        \emph{Answer:} 24/7 for the main study; a Monday--Friday 09:00--17:00
-        calendar is discussed as an extension.
-
-  \item \textbf{What does ``best'' mean?} Minimise project finish time, cost,
-        lateness, or resource peaks? Are there due dates?
-        \emph{Why:} this defines the objective. \emph{Answer:} minimise the
-        project finish time (makespan).
-
-  \item \textbf{Is time continuous or discrete?} \emph{Why:} it decides whether we
-        use integer time-indexed models or continuous event models.
-        \emph{Answer:} integer time units (all PSPLIB data are integers).
-
-  \item \textbf{What output is expected?} Start and finish of every task, the
-        makespan, and how good the solution is (optimality gap)?
-        \emph{Answer:} a schedule table plus makespan and gap.
-
-  \item \textbf{What data will be given, in what format, and at what scale?}
-        \emph{Why:} this selects the benchmark set and the parser.
-        \emph{Answer:} PSPLIB \texttt{.sm} files, up to about 120 tasks.
-
-  \item \textbf{What are the hard side constraints?} Deadlines, budgets,
-        priorities, forbidden time windows? \emph{Answer:} none beyond precedences
-        and resource capacities.
-
-  \item \textbf{How will a schedule be validated, and what errors matter?}
-        \emph{Why:} a solver returning ``a number'' is not enough; the schedule
-        must be checked. \emph{Answer:} check precedence, resource profiles and the
-        horizon.
-
-  \item \textbf{How will the tool be run and deployed?} Desktop application,
-        script, API? Are there licence constraints? \emph{Why:} it decides whether
-        a commercial solver can be part of the recommendation.
+The order matters because many questions only make sense once earlier ones have been
+answered: asking how many units of each resource a task needs is useless before the
+tasks and resources are known. We therefore move from general to specific in three
+stages:
+\begin{enumerate}
+  \item \textbf{Decisions and goal.} Establish what a schedule is and what makes one
+        schedule better than another; this identifies the decision variables and the
+        objective.
+  \item \textbf{Restrictions.} Identify what limits the schedule: precedences,
+        resource types, demands, capacities and availability. These build on each
+        other, since demands can only be asked about once resources are known.
+  \item \textbf{Remaining assumptions.} Confirm details that are easy to overlook but
+        change the model: preemption, time model, data format and scale, output,
+        validation and deployment.
 \end{enumerate}
+\Cref{tab:questions} lists the questions in order, with the reason for each, the
+earlier questions it depends on, and the part of the specification that follows from
+the answer.
+
+\begin{table}[H]
+\centering
+\small
+\renewcommand{\arraystretch}{1.15}
+\begin{tabularx}{\textwidth}{@{}l
+    >{\raggedright\arraybackslash}X
+    >{\raggedright\arraybackslash}X
+    l
+    >{\raggedright\arraybackslash}X@{}}
+\toprule
+\# & Question & Why relevant & Depends on & Resulting specification \\
+\midrule
+Q1  & What exactly is being decided, and who uses the schedule?
+    & Identifies the decision variables and the required solution quality
+    & -- & Start/finish times; a planning tool, optimal if possible, a good feasible solution otherwise \\
+Q2  & Is one project a single project or a portfolio of projects?
+    & Single-project RCPSP versus a multi-project extension
+    & Q1 & One project at a time \\
+Q3  & What are the tasks? Are durations fixed? Can tasks be interrupted?
+    & Defines the basic entities and the problem class
+    & Q1 & Fixed-duration, non-preemptive tasks \\
+Q4  & Which tasks must precede which? Delays, deadlines, optional tasks?
+    & Defines the precedence constraints
+    & Q3 & Precedence DAG; no delays or optional tasks \\
+Q5  & Which resources exist? Are they renewable? Can capacity vary over time?
+    & Renewable versus non-renewable resources lead to different models
+    & Q3 & Renewable resources with constant capacity \\
+Q6  & How much of each resource does a task need? Alternative execution modes?
+    & Demand data; multiple modes give the harder MRCPSP
+    & Q5 & One mode per task \\
+Q7  & Are resources available around the clock or on calendars?
+    & Calendars change durations, the time model and makespan reporting
+    & Q5, Q6 & 24/7 in the main study; Monday--Friday 09:00--17:00 as an extension \\
+Q8  & What does ``best'' mean? Minimise finish time, cost, lateness? Due dates?
+    & Defines the objective
+    & Q1 & Minimise the project finish time (makespan) \\
+Q9  & Is time continuous or discrete?
+    & Decides between continuous event models and time-indexed models
+    & Q3, Q8 & Integer time units \\
+Q10 & What data is given, in what format, and at what scale?
+    & Selects the parser and the benchmark set
+    & Q3--Q9 & PSPLIB \texttt{.sm} files, up to about 120 tasks \\
+Q11 & What output is expected, and how will a schedule be validated?
+    & A solver returning ``a number'' is not enough
+    & Q1, Q8 & Schedule table, makespan and gap; check precedence, capacity and horizon \\
+Q12 & Are there hard side constraints (budget, priorities, forbidden windows)?
+    & Completes the feasible set
+    & Q4, Q5, Q11 & None beyond precedences and capacities \\
+Q13 & How will the tool be run and deployed? Any licence constraints?
+    & Decides whether a commercial solver can be part of the recommendation
+    & Q8, Q10, Q11 & Script/API; a commercial licence only if justified \\
+\bottomrule
+\end{tabularx}
+\caption{Ordered sequence of questions asked to the user.}
+\label{tab:questions}
+\end{table}
 
 The logical chain is: \emph{purpose} $\rightarrow$ \emph{object being scheduled}
 $\rightarrow$ \emph{constraints} $\rightarrow$ \emph{objective} $\rightarrow$
 \emph{data and scale} $\rightarrow$ \emph{output and deployment}. Only after the
 first group is fixed does it make sense to ask about solver technology.
 
+\subsection{Resulting specification}
+\label{sec:specification}
+The answers give the specification quoted in \Cref{sec:intro}: a project made of
+fixed-duration tasks, precedences, a pool of renewable resource types with constant
+capacity, per-task resource demands, 24/7 availability, and the objective of
+minimising the project finish time.
+
+Some answers are particularly important for the model. Whether tasks can be
+interrupted (Q3) is one: if tasks could be paused and resumed, a schedule would have
+to decide not only when each task starts but also how it is split into pieces, which
+makes the model considerably larger and harder to solve. The user confirmed that
+tasks run without interruption once started (no preemption).
+
+The answers also imply several assumptions that are not stated explicitly:
+\begin{itemize}[nosep]
+  \item all data (durations, demands, capacities) are known in advance and do not
+        change (deterministic data);
+  \item each task has a single duration and a single set of resource demands
+        (single mode);
+  \item a single project is scheduled at a time, with no deadlines or earliest start
+        dates for individual tasks;
+  \item durations, demands and capacities are whole numbers (integer data).
+\end{itemize}
+
+These assumptions match the representative instances provided with the assignment,
+which come from PSPLIB \cite{psplib} in the standard single-mode format. The instances
+are grouped by size into sets of 30, 60, 90 and 120 tasks (j30, j60, j90, j120), with
+ten instances per set. Every instance has one mode per task, integer data and four
+renewable resource types with constant capacity. Each project also contains two
+\emph{dummy} tasks, a start and an end task, with zero duration and no resource
+demands; the start task precedes all others and the end task follows them, so the
+project finish time equals the start time of the end task. Each file also provides a
+scheduling horizon, an upper bound on the project length. The files list a due date
+and tardiness cost as well, but these are not part of the user's specification and are
+ignored. The 24/7 assumption is relaxed in \Cref{sec:calendar}.
+
 % =====================================================================
 \section{Mathematical formulation}
 \label{sec:formulation}
 
+The formulation in this section is solver-independent; the concrete encodings are
+described in \Cref{sec:implementation}.
+
 \subsection{Instance data}
-
-An RCPSP instance is a tuple $(V, A, R, p, b, B, H)$:
-
+An RCPSP instance is a tuple $(\Tasks, \Prec, \Res, p, b, B, H)$:
 \begin{itemize}[nosep]
-  \item $V = \{0, 1, \dots, n-1\}$ is the set of tasks, including a dummy
+  \item $\Tasks = \{0, 1, \dots, n-1\}$ is the set of tasks, including a dummy
         \emph{source} $0$ and a dummy \emph{sink} $n-1$ (both of duration zero);
-  \item $A \subseteq V \times V$ is the set of precedence arcs $(i,j)$
+  \item $\Prec \subseteq \Tasks \times \Tasks$ is the set of precedence arcs $(i,j)$
         ($i$ must finish before $j$ starts);
-  \item $R$ is the set of renewable resource types;
-  \item $p : V \to \mathbb{Z}_{\ge 0}$ gives task durations;
-  \item $b : V \times R \to \mathbb{Z}_{\ge 0}$ gives resource requirements;
-  \item $B : R \to \mathbb{Z}_{\ge 0}$ gives resource capacities;
-  \item $H$ is a horizon (an upper bound on any relevant time).
+  \item $\Res$ is the set of renewable resource types;
+  \item $p : \Tasks \to \mathbb{Z}_{\ge 0}$ gives task durations;
+  \item $b : \Tasks \times \Res \to \mathbb{Z}_{\ge 0}$ gives resource requirements;
+  \item $B : \Res \to \mathbb{Z}_{\ge 0}$ gives resource capacities;
+  \item $H$ is a horizon (an upper bound on any relevant time). The PSPLIB files
+        provide one; the sum of all durations is always a valid (if loose) choice,
+        because executing the tasks one after another in a precedence-feasible order
+        fits inside it.
 \end{itemize}
 
 \subsection{Decision and derived variables}
-
-For each task $i \in V$ we need a start time $S_i \in \{0,\dots,H-p_i\}$.
-The derived quantities are the finish time $F_i = S_i + p_i$ and the project
-makespan $C_{\max} = \max_{i \in V} F_i$ (equivalently the start of the sink).
+For each task $i \in \Tasks$ we need a start time
+$S_i \in \{0,\dots,H-p_i\}$. Start times alone fully determine a schedule: every task
+runs without interruption for $p_i$ time units, so its finish time is fixed once it
+starts. The derived quantities are:
+\begin{itemize}[nosep]
+  \item finish time $F_i = S_i + p_i$;
+  \item project makespan $\Cmax = \max_{i \in \Tasks} F_i$ (equivalently the start of
+        the sink);
+  \item set of tasks in progress at time $t$:
+        $A(t) = \{\, i \in \Tasks : S_i \le t < F_i \,\}$;
+  \item resource usage at time $t$:
+        $u_{r}(t) = \sum_{i \in A(t)} b_{i,r}$ for every $r \in \Res$.
+\end{itemize}
 
 \subsection{Objective and constraints}
-
 \begin{align}
-  \text{minimise } & C_{\max} \label{eq:obj}\\
-  \text{s.t. } & S_j \ge S_i + p_i && \forall (i,j) \in A \label{eq:prec}\\
-  & \sum_{i \in V} b_{i,r}\,\mathbb{1}\!\left[S_i \le t < S_i + p_i\right] \le B_r
-      && \forall r \in R,\ \forall t \in \{0,\dots,H-1\} \label{eq:res}\\
-  & C_{\max} \ge S_i + p_i && \forall i \in V \label{eq:mk}\\
-  & S_i \in \mathbb{Z}_{\ge 0}. && \forall i \in V
+  \text{minimise } & \Cmax \label{eq:obj}\\
+  \text{s.t. } & S_j \ge S_i + p_i && \forall (i,j) \in \Prec \label{eq:prec}\\
+  & u_r(t) \le B_r && \forall r \in \Res,\ \forall t \in \{0,\dots,H-1\} \label{eq:res}\\
+  & \Cmax \ge S_i + p_i && \forall i \in \Tasks \label{eq:mk}\\
+  & S_i \in \mathbb{Z}_{\ge 0}. && \forall i \in \Tasks
 \end{align}
 
-Constraint \eqref{eq:prec} encodes the precedence relations,
-\eqref{eq:res} says that at any point in time the tasks being executed do not
-exceed the capacity of any resource, and \eqref{eq:mk} links the makespan to the
-task finishes. The dummy source and sink make the formulation uniform and make
-$C_{\max}$ equal to the sink start time.
+In words:
+\begin{itemize}[nosep]
+  \item \eqref{eq:obj} minimises the project finish time;
+  \item \eqref{eq:prec} says that a task cannot start before all its predecessors
+        have finished;
+  \item \eqref{eq:res} says that at any point in time, the tasks being executed
+        together never exceed the capacity of any resource;
+  \item \eqref{eq:mk} links the makespan to the finish of every task, so minimising
+        $\Cmax$ is the same as minimising the last finish;
+  \item the domain constraints bound and integralise the start times.
+\end{itemize}
+Non-preemption is implicit: each task has a single start time and runs for $p_i$
+units. The dummy source and sink make the formulation uniform and make $\Cmax$ equal
+to the sink start time.
 
 \subsection{Time-indexed MIP formulation}
-
 The MIP in the repository uses binary start variables
 $x_{i,t} = 1$ iff task $i$ starts at time $t$:
 \begin{align}
-  & \sum_{t=0}^{H-p_i} x_{i,t} = 1 && \forall i \in V \\
-  & S_i = \sum_{t=0}^{H-p_i} t\,x_{i,t} && \forall i \in V \\
-  & \sum_{i \in V} b_{i,r} \sum_{m=\max(0,\,t-p_i+1)}^{t} x_{i,m} \le B_r
-      && \forall r \in R,\ \forall t \\
+  & \sum_{t=0}^{H-p_i} x_{i,t} = 1 && \forall i \in \Tasks \\
+  & S_i = \sum_{t=0}^{H-p_i} t\,x_{i,t} && \forall i \in \Tasks \\
+  & \sum_{i \in \Tasks} b_{i,r} \sum_{m=\max(0,\,t-p_i+1)}^{t} x_{i,m} \le B_r
+      && \forall r \in \Res,\ \forall t \\
   & \text{minimise } S_{n-1} \quad(\text{with } S_{n-1} \ge S_i + p_i\ \forall i).
 \end{align}
-A task started at $m$ is active at time $t$ exactly when
-$m \le t < m+p_i$, i.e.\ $m \in [t-p_i+1,\,t]$; getting this index range right is
-the key correctness detail, and it was wrong in the initial skeleton (see
-Section~\ref{sec:implementation}).
+A task started at $m$ is active at time $t$ exactly when $m \le t < m+p_i$, i.e.\
+$m \in [t-p_i+1,\,t]$. Getting this index range right is the key correctness detail,
+and it was wrong in the initial skeleton (see \Cref{sec:implementation}).
 
 \subsection{CP formulation}
-
 Constraint programming does not use time-indexed binaries. It uses
-\emph{interval variables} $I_i = (\text{start}_i, \text{size}=p_i, \text{end}_i)$
-and global constraints:
+\emph{interval variables} $I_i = (\text{start}_i, \text{size}=p_i, \text{end}_i)$ and
+global constraints:
 \begin{align}
-  & \text{end}(I_i) \le \text{start}(I_j) && \forall (i,j) \in A \\
-  & \text{Cumulative}\big(\{I_i\}, \{b_{i,r}\}, B_r\big) && \forall r \in R \\
-  & \text{minimise } \max_{i \in V} \text{end}(I_i).
+  & \text{end}(I_i) \le \text{start}(I_j) && \forall (i,j) \in \Prec \\
+  & \text{Cumulative}\big(\{I_i\}, \{b_{i,r}\}, B_r\big) && \forall r \in \Res \\
+  & \text{minimise } \max_{i \in \Tasks} \text{end}(I_i).
 \end{align}
 The \texttt{Cumulative} propagator enforces \eqref{eq:res} at every point of the
 resource profile. This formulation has far fewer variables and delegates the
 combinatorial work to dedicated propagation and search.
 
 \subsection{Lower bound}
-
 The length of the longest precedence path,
 $\mathrm{CP} = \max_{\text{paths } P} \sum_{i \in P} p_i$, is a valid lower bound on
-$C_{\max}$ (it ignores resources). PSPLIB files report it in the header as
+$\Cmax$ (it ignores resources). PSPLIB files report it in the header as
 \texttt{MPM-Time}, and our parser computes it independently for cross-checking.
 
 % =====================================================================
@@ -249,12 +332,10 @@ $C_{\max}$ (it ignores resources). PSPLIB files report it in the header as
 \label{sec:implementation}
 
 \subsection{Repository structure}
-
 The provided repository contains a PSPLIB parser (\texttt{rcpsp.py}), a complete
 time-indexed MIP (\texttt{mip\_formulation.py}), and skeletons for a CP Optimizer
 formulation (\texttt{cp\_formulation.py}) and an OR-Tools formulation
 (\texttt{ortools\_formulation.py}). The work done for this project:
-
 \begin{itemize}[nosep]
   \item \textbf{Fixed the MIP resource constraint.} The skeleton summed start
         variables for $m \in [t,\,t+p_i-1]$ instead of the tasks active at $t$,
@@ -277,31 +358,61 @@ formulation (\texttt{cp\_formulation.py}) and an OR-Tools formulation
         pipeline.}
 \end{itemize}
 
-\subsection{Solution validation}
+\subsection{MIP (time-indexed)}
+The MIP keeps the time-indexed view: one binary $x_{i,t}$ per task and feasible start
+time, $\sum_t x_{i,t}=1$, and $S_i=\sum_t t\,x_{i,t}$. The resource rows are the
+corrected activity windows: for each resource $r$ and time $t$, the tasks started in
+$[\max(0,t-p_i+1),\,t]$ consume $b_{i,r}$ each and must fit in $B_r$. Restricting
+$x_{i,t}$ to $t \le H-p_i$ removes variables that can never be used. The objective is
+the sink start, made dominant over every task finish. The docplex model is kept as
+\texttt{mip\_formulation.py}; the same model is also encoded with the open-source
+HiGHS backend in \texttt{opensource\_mip\_formulation.py}.
 
-Every returned schedule is checked independently of the solver: each task must
-lie inside the horizon, every precedence must hold, and the resource profile must
-not exceed any capacity. The makespan recomputed from the schedule must equal the
-reported objective. Only validated schedules are counted as feasible in the
-results.
+\subsection{CP Optimizer}
+One interval variable per task, with start, size $p_i$ and end bounded by the
+horizon. Precedences use \texttt{end\_before\_start}. For each resource, the pulse
+functions of the tasks using it are summed and constrained to be at most the
+capacity. The objective is $\max_i \text{end}(I_i)$, added as a minimisation. The
+solver runs with one worker and the requested time limit, and its status, objective,
+bound and start times are mapped into the common result format.
+
+\subsection{OR-Tools CP-SAT}
+The OR-Tools encoding uses integer start/end variables in $[0,H]$, an interval
+variable per task, linear precedence constraints, one \texttt{AddCumulative} per
+resource, and a makespan variable constrained to dominate every end and minimised.
+Because CP-SAT needs finite domains, the horizon is used explicitly to bound the
+variables. Runs use one search worker, a fixed random seed and the same time limit.
+
+\subsection{Commercial MIP solver}
+The CPLEX installation available here is the free promotional edition, limited to
+1000 variables and 1000 constraints. The corrected j30 time-indexed MIP already has
+4930 variables and 745 constraints, so CPLEX refuses it before solving. This is a
+licensing limitation, not a modelling one; for that reason the MIP experiments use
+HiGHS, the strong open-source MIP solver embedded in OR-Tools.
+
+\subsection{Solution validation}
+Every returned schedule is checked independently of the solver: each task must lie
+inside the horizon, every precedence must hold, and the resource profile must not
+exceed any capacity. The makespan recomputed from the schedule must equal the
+reported objective. Only validated schedules are counted as feasible in the results.
+On j30, the MIP objective also agreed exactly with the CP optimum whenever the MIP
+terminated, which cross-validates the two formulations.
 
 \subsection{Reproducibility}
-
 All solvers are restricted to one worker/thread, which also makes the runs
-deterministic and lets us execute several configurations in parallel. The
-experiment runner stores one row per run (instance, solver, time limit, seed,
-status, objective, bound, gap, runtime, validity) in a CSV file, and resumes
-interrupted runs. Hardware and software versions are listed in
-Appendix~\ref{app:repro}.
+deterministic and lets us execute several configurations in parallel. The experiment
+runner stores one row per run (instance, solver, time limit, seed, status, objective,
+bound, gap, runtime, validity) in a CSV file, and resumes interrupted runs. Hardware
+and software versions are listed in \Cref{app:repro}.
 
 % =====================================================================
 \section{Experimental methodology}
 \label{sec:methodology}
 
 \paragraph{Instances.} The PSPLIB \texttt{.sm} sets j30, j60, j90 and j120
-(10 instances each, 40 in total). They cover the standard range from small to
-large RCPSP instances; the horizon grows from roughly 120 to 680 time units, which
-directly drives the size of the time-indexed MIP.
+(10 instances each, 40 in total). They cover the standard range from small to large
+RCPSP instances; the horizon grows from roughly 120 to 680 time units, which directly
+drives the size of the time-indexed MIP.
 
 \paragraph{Solvers.}
 \begin{itemize}[nosep]
@@ -310,19 +421,21 @@ directly drives the size of the time-indexed MIP.
   \item \textbf{OR-Tools CP-SAT} (\texttt{ortools.sat}).
 \end{itemize}
 
-\paragraph{Time limits.} 10 seconds and 120 seconds, as requested. The same limit
-is applied to every solver and every instance.
+\paragraph{Time limits.} 10 seconds and 120 seconds, as requested. The same limit is
+applied to every solver and every instance.
 
 \paragraph{Fairness.} Same machine, same instances, same time limit, one
-thread/worker per run, no warm starts, no solver-specific tuning beyond the
-defaults. Runs execute in parallel across configurations, which is fair because
-each configuration is single-threaded.
+thread/worker per run, no warm starts, no solver-specific tuning beyond the defaults.
+Runs execute in parallel across configurations, which is fair because each
+configuration is single-threaded.
 
 \paragraph{Metrics.}
 \begin{itemize}[nosep]
   \item percentage of instances for which a feasible solution was found;
   \item percentage of instances solved to proven optimality;
-  \item the optimality gap reported by the solver, $(UB-LB)/UB$;
+  \item the optimality gap reported by the solver, normalised to
+        $(UB-LB)/UB$ (OR-Tools reports an absolute gap and CP Optimizer a relative
+        one, so both are converted to the same definition);
   \item the \emph{reference gap} $(z - z^\star)/z^\star$, where $z^\star$ is the
         best objective found for that instance by any run --- needed because the
         repository does not ship the PSPLIB optimal values;
@@ -334,14 +447,13 @@ each configuration is single-threaded.
 \label{sec:results}
 
 The full matrix consists of 240 runs: 3 solvers $\times$ 4 instance sets
-$\times$ 10 instances $\times$ 2 time limits. Every returned schedule was
-validated independently. All 171 feasible schedules were valid (precedences,
-resource capacities, horizon and objective all consistent); no solver ever
-returned an invalid schedule.
+$\times$ 10 instances $\times$ 2 time limits. Every returned schedule was validated
+independently. All 171 feasible schedules (160 from CP runs and 11 from MIP runs) were
+valid (precedences, resource capacities, horizon and objective all consistent); no
+solver ever returned an invalid schedule.
 
-Tables~\ref{tab:tl10} and~\ref{tab:tl120} summarise the runs per solver and
-instance set; Figures~\ref{fig:optimal}--\ref{fig:gap} show the same data
-graphically.
+\Cref{tab:tl10,tab:tl120} summarise the runs per solver and instance set;
+\Cref{fig:optimal,fig:timelimit,fig:gap} show the same data graphically.
 
 \begin{table}[H]
   \centering\small
@@ -409,8 +521,7 @@ embedded in OR-Tools.
 \section{Discussion}
 \label{sec:discussion}
 
-\subsection{Is MIP a suitable approach?}
-
+\subsection{(a) Is MIP a suitable approach?}
 No, not for this software. A time-indexed MIP has one binary per task and time
 unit, so its size grows with $n \times H$: 4930 binaries for a 32-task j30
 instance and roughly 15 times more for j120. The LP relaxation is weak because
@@ -422,8 +533,7 @@ for very small projects, with a commercial solver and a long time budget. The
 free CPLEX edition cannot even model j30, which reinforces the point from the
 deployment side.
 
-\subsection{Is CP a better alternative?}
-
+\subsection{(b) Is CP a better alternative?}
 Yes, decisively. The same problem, expressed with interval variables and a
 cumulative resource constraint, was feasible on 100\% of the instances and
 optimal on more than 92\% at 10 seconds --- versus 0\% and 0\% for MIP. CP
@@ -432,8 +542,7 @@ of on thousands of time-indexed binaries. It also degrades gracefully: when it
 does not prove optimality it still returns a good schedule with a bound, whereas
 the MIP often has neither.
 
-\subsection{Is a commercial CP Optimizer licence worth it over OR-Tools?}
-
+\subsection{(c) Is a commercial CP Optimizer licence worth it over OR-Tools?}
 The evidence is mixed but points to OR-Tools first. On j30--j90 the two are
 indistinguishable (both fully optimal). On j120 at 120 seconds CP Optimizer won
 one more instance (9/10 vs.\ 8/10), and on the two instances that remained open it
@@ -446,7 +555,6 @@ large projects. OR-Tools is also the only option that keeps the software fully
 free and open source.
 
 \subsection{Threats to validity}
-
 \begin{itemize}[nosep]
   \item The study uses 10 instances per set, the first ones of each PSPLIB set,
         not the full 480--600. Conclusions about j90 could be optimistic.
@@ -467,31 +575,44 @@ free and open source.
 \section{Recommendation}
 \label{sec:recommendation}
 
+\subsection{Recommended solution approach}
 \begin{quote}
 Use a constraint-programming engine, concretely OR-Tools CP-SAT as the default
 (and CP Optimizer as an optional backend for large projects). Do not build the
 product on a time-indexed MIP.
 \end{quote}
-
 Justification: CP-SAT is free, open source, easy to embed, needs no licence, and
 solved every instance, all j30--j90 instances optimally and 80\% of j120 within
 two minutes, with the CP Optimizer option adding a few percentage points on the
 hardest cases. MIP, in contrast, could not even produce a feasible solution at
-10 seconds and solved only the j30 set at 120 seconds.
+10 seconds and solved only the j30 set at 120 seconds. The recommendation depends
+on the time budget and project size in exactly the way shown in \Cref{sec:results}:
+the advantage of CP is already decisive at 10 seconds, and grows with instance
+size.
 
-Why software instead of manual scheduling? A manual planner has to track dozens
-of precedences and four resource profiles simultaneously; errors (an overloaded
-crane, a task starting before its predecessor) are easy to make and expensive on
-site. The solver guarantees a feasible schedule with respect to every constraint,
-optimises the project finish time, and can re-plan in seconds when a task is
-delayed or a resource changes --- the what-if loop a human cannot do by hand.
-Even when optimality is not proven, the returned schedule is valid and the
-reported gap quantifies how much improvement may still be possible, which is
-exactly the information a project manager needs to decide.
+\subsection{Why use this software instead of manual scheduling?}
+A manual planner has to track dozens of precedences and four resource profiles
+simultaneously; errors (an overloaded crane, a task starting before its
+predecessor) are easy to make and expensive on site. The solver guarantees a
+feasible schedule with respect to every constraint, optimises the project finish
+time, and can re-plan in seconds when a task is delayed or a resource changes ---
+the what-if loop a human cannot do by hand. Even when optimality is not proven,
+the returned schedule is valid and the reported gap quantifies how much
+improvement may still be possible, which is exactly the information a project
+manager needs to decide.
+
+\subsection{Limitations and extensions}
+The model assumes deterministic, integer data, a single execution mode per task,
+one project at a time, renewable resources only, and --- in the main study ---
+24/7 availability. In practice durations may be uncertain, tasks may have
+alternative modes, several projects may share resources, and resources may follow
+calendars. Natural extensions are therefore stochastic durations, multi-mode
+tasks, multi-project scheduling, cost or tardiness objectives, and the calendar
+model discussed in \Cref{sec:calendar}. Results also depend on data quality: the
+schedule is only as good as the durations and demands entered by the user.
 
 % =====================================================================
 \section{Working calendars (optional extension)}
-
 \label{sec:calendar}
 
 \paragraph{Setting.} Suppose every task follows a Monday--Friday 09:00--17:00
@@ -505,11 +626,11 @@ mapping from working hours to calendar time is strictly increasing. Consequently
 an optimal working-time schedule is also optimal in calendar time, and the
 combinatorial problem does not change. The calendar only changes how the answer is
 \emph{reported}: the makespan in calendar hours is larger because nights and
-weekends are inserted. Table~\ref{tab:calendar} illustrates this on the best
-schedules found for the benchmark instances: the j30 makespans of 39--62 working
-hours become 103--222 elapsed calendar hours, a factor of 2.6--4.0. The factor
-approaches $168/40 = 4.2$ for long projects, since a week contains 40 working
-hours out of 168.
+weekends are inserted. \Cref{tab:calendar} illustrates this on the best schedules
+found for the benchmark instances: the j30 makespans of 39--62 working hours
+become 103--222 elapsed calendar hours, a factor of 2.6--4.0. The factor approaches
+$168/40 = 4.2$ for long projects, since a week contains 40 working hours out of
+168.
 
 \begin{table}[H]
   \centering\small
@@ -523,12 +644,12 @@ The argument breaks as soon as calendars differ between tasks or resources, or
 when resource capacity itself follows a calendar. Then the model must represent
 availability explicitly:
 \begin{itemize}[nosep]
-  \item \textbf{MIP}: replace the constant $B_r$ by a time-dependent
-        $B_r(t)$ in the time-indexed constraints, and forbid task execution in
-        non-working slots.
-  \item \textbf{CP Optimizer}: use intensity functions on interval variables
-        (a task progresses only at intensity 1) and/or forbid starts and ends
-        outside working periods.
+  \item \textbf{MIP}: replace the constant $B_r$ by a time-dependent $B_r(t)$ in
+        the time-indexed constraints, and forbid task execution in non-working
+        slots.
+  \item \textbf{CP Optimizer}: use intensity functions on interval variables (a
+        task progresses only at intensity 1) and/or forbid starts and ends outside
+        working periods.
   \item \textbf{CP-SAT}: there is no intensity concept, so tasks must be
         decomposed into working-time segments or modelled with time-indexed
         booleans over calendar time.
@@ -565,31 +686,55 @@ tasks or resources) would enlarge every formulation and is the natural next
 extension.
 
 % =====================================================================
-\appendix
-\section{Reproduction details}
-\label{app:repro}
+\begin{thebibliography}{9}
+\bibitem{psplib}
+  R. Kolisch and A. Sprecher.
+  \emph{PSPLIB --- A project scheduling problem library}.
+  European Journal of Operational Research, 96(1):205--216, 1997.
 
-\paragraph{Hardware.} Intel Core i5-8265U (4 cores / 8 threads), 8\,GB RAM,
-Linux (Omarchy/Arch), kernel 7.2.15.
+\bibitem{pritsker}
+  A. A. B. Pritsker, L. J. Watters, and P. M. Wolfe.
+  \emph{Multi-project scheduling with limited resources: A zero-one programming
+  approach}. Management Science, 16(1):93--108, 1969.
 
-\paragraph{Software.} Python 3.12.16, \texttt{docplex} 2.32.264,
-\texttt{cplex} 22.2.0.1 (CP Optimizer 22.2.0.0, CPLEX Community Edition),
-OR-Tools 9.15.6755 (CP-SAT and HiGHS 1.12.0), pandas 3.1.2, matplotlib 3.11.2.
+\bibitem{cpo}
+  IBM. \emph{IBM ILOG CP Optimizer User's Manual}.
 
-\paragraph{Commands.}
-\begin{lstlisting}
-python3.12 -m venv .venv
-.venv/bin/pip install docplex cplex ortools pandas matplotlib pytest
+\bibitem{ortools}
+  Google. \emph{OR-Tools CP-SAT solver documentation}.
 
-# full experiment matrix (3 solvers x 4 sets x 10 instances x 2 limits)
-.venv/bin/python main.py --sets j30,j60,j90,j120 --time-limits 10,120
+\bibitem{docplex}
+  IBM. \emph{DOcplex modeling documentation}.
+\end{thebibliography}
 
-# tables and figures
-.venv/bin/python analysis/analyze.py
-.venv/bin/python analysis/calendar_table.py
+% =====================================================================
+% \appendix
+% \section{Reproduction details}
+% \label{app:repro}
+%
+% \paragraph{Hardware.} Intel Core i5-8265U (4 cores / 8 threads), 8\,GB RAM,
+% Linux (Omarchy/Arch), kernel 7.2.15.
+%
+% \paragraph{Software.} Python 3.12.16, \texttt{docplex} 2.32.264,
+% \texttt{cplex} 22.2.0.1 (CP Optimizer 22.2.0.0, CPLEX Community Edition),
+% OR-Tools 9.15.6755 (CP-SAT and HiGHS 1.12.0), pandas 3.1.2, matplotlib 3.11.2.
 
-# report
-cd report && tectonic report.tex
-\end{lstlisting}
-
+% \paragraph{Commands.}
+%
+%
+% \begin{lstlisting}
+% python3.12 -m venv .venv
+% .venv/bin/pip install docplex cplex ortools pandas matplotlib pytest
+%
+% # full experiment matrix (3 solvers x 4 sets x 10 instances x 2 limits)
+% .venv/bin/python main.py --sets j30,j60,j90,j120 --time-limits 10,120
+%
+% # tables and figures
+% .venv/bin/python analysis/analyze.py
+% .venv/bin/python analysis/calendar_table.py
+%
+% # report
+% cd report && tectonic merged_report.tex
+% \end{lstlisting}
+%
 \end{document}
