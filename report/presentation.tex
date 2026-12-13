@@ -11,7 +11,7 @@
 
 \title[RCPSP]{Scheduling Construction Projects}
 \subtitle{From a vague statement to a solved RCPSP}
-\author{Modelling Workshop -- Master's project}
+\author{Alex Planelles \and Guillem Sans \and August Ramberg-Gomez}
 \date{\today}
 
 \begin{document}
@@ -42,25 +42,28 @@
 
 \begin{frame}{Turning vagueness into a specification}
   \begin{columns}[T]
-    \begin{column}{0.55\textwidth}
-      \textbf{Order of the questions}
+    \begin{column}{0.58\textwidth}
+      \textbf{Three stages, 13 questions}
       \begin{enumerate}
-        \item Purpose and user of the schedule
-        \item What is a project? Tasks, durations, preemption?
-        \item Precedences and deadlines
-        \item Resources: types, capacities, renewability
-        \item Demands, execution modes, calendars
-        \item What does ``best'' mean?
-        \item Data, scale, output, validation
+        \item \textbf{Decisions and goal}: what is decided and by whom, one
+              project, tasks and durations, preemption, what ``best'' means
+        \item \textbf{Restrictions}: precedences, resource types and
+              renewability, demands and modes, capacities, calendars
+        \item \textbf{Remaining assumptions}: time model, data format and
+              scale, output and validation, side constraints, deployment
       \end{enumerate}
+      \vspace{.4em}
+      {\small The report's table lists every question with its dependencies
+      and the part of the specification it produces.}
     \end{column}
-    \begin{column}{0.45\textwidth}
+    \begin{column}{0.42\textwidth}
       \textbf{Why this order}
       \begin{itemize}
-        \item The objective depends on the project structure.
+        \item Purpose $\rightarrow$ object $\rightarrow$ constraints
+              $\rightarrow$ objective.
         \item Resource questions need a task list first.
         \item Calendars depend on resources and tasks.
-        \item Solver and time limit depend on scale.
+        \item Data, solver and time limit depend on scale.
         \item Output depends on the decision to support.
       \end{itemize}
     \end{column}
@@ -79,6 +82,7 @@
   \begin{itemize}
     \item $S_i$ start time (or $x_{i,t}$ start indicators), $F_i = S_i + p_i$,
           $C_{\max} = \max_i F_i$
+    \item $A(t)$ tasks in progress at $t$, $u_r(t)$ usage of resource $r$
   \end{itemize}
   \begin{align*}
     \text{minimise } & C_{\max} \\
@@ -118,7 +122,8 @@
   \begin{itemize}
     \item \textbf{MIP resource constraint}: the skeleton summed starts
           $[t,\,t{+}p_i{-}1]$ instead of tasks active at $t$
-          ($[t{-}p_i{+}1,\,t]$). Not equivalent when durations differ.
+          ($[t{-}p_i{+}1,\,t]$). Not equivalent when durations differ; start
+          variables are now limited to $t \le H - p_i$.
     \item \textbf{CP Optimizer}: intervals, precedences, pulse-based resource
           profiles, makespan objective.
     \item \textbf{OR-Tools}: the skeleton used CP Optimizer functions that do
@@ -128,6 +133,8 @@
           horizon and objective consistency.
     \item \textbf{Open-source MIP baseline}: the free CPLEX edition refuses even
           j30 (4930 variables $>$ 1000).
+    \item \textbf{Pipeline}: unified result format, parallel and resumable
+          experiment runner, analysis of tables and figures.
   \end{itemize}
 \end{frame}
 
@@ -140,6 +147,8 @@
     \item \textbf{Solvers}: MIP (HiGHS), CP Optimizer, OR-Tools CP-SAT.
     \item \textbf{Metrics}: feasible \%, proven-optimal \%, solver gap,
           reference gap (best objective found), runtime, validity.
+    \item Gaps normalised to $(UB-LB)/UB$ (OR-Tools reports an absolute gap,
+          CP Optimizer a relative one).
     \item One thread/worker per run, no warm starts, default settings.
     \item 240 runs in total; every result validated independently.
   \end{itemize}
@@ -164,8 +173,9 @@
   \end{tabular}
   \vspace{1em}
 
-  {\small All CP runs found a feasible solution; all 171 feasible schedules were valid.
-  CP: 37/40 optimal at 10\,s, 39/40 (CP Optimizer) and 38/40 (CP-SAT) at 120\,s.}
+  {\small All CP runs found a feasible solution; all 171 feasible schedules
+  (160 CP + 11 MIP) were valid. CP: 37/40 optimal at 10\,s, 39/40 (CP Optimizer)
+  and 38/40 (CP-SAT) at 120\,s.}
 \end{frame}
 
 \begin{frame}{Results: MIP}
@@ -239,6 +249,20 @@
   \end{itemize}
 \end{frame}
 
+\begin{frame}{Limitations and extensions}
+  \begin{itemize}
+    \item 10 instances per set (the first of each PSPLIB set), one run per
+          configuration; 120\,s is short for j120.
+    \item No PSPLIB optimal values shipped: the reference gap uses the best
+          objective found; the optimal percentages are still proven.
+    \item MIP is represented by HiGHS; a commercial MIP could solve more, but
+          the scaling gap is a property of the time-indexed formulation.
+  \end{itemize}
+  \vspace{.4em}
+  \textbf{Natural extensions}: stochastic durations, multi-mode tasks,
+  multi-project scheduling, cost or tardiness objectives, heterogeneous calendars.
+\end{frame}
+
 \begin{frame}{Conclusion}
   \begin{itemize}
     \item From one vague sentence to a formally specified, validated and
@@ -250,6 +274,20 @@
   \end{itemize}
   \vspace{1em}
   \centering\Large Questions?
+\end{frame}
+
+\begin{frame}{References (backup)}
+  \footnotesize
+  \begin{itemize}
+    \item R. Kolisch and A. Sprecher. PSPLIB -- A project scheduling problem
+          library. \emph{European Journal of Operational Research}
+          96(1):205--216, 1997.
+    \item A. A. B. Pritsker, L. J. Watters and P. M. Wolfe. Multi-project
+          scheduling with limited resources. \emph{Management Science}
+          16(1):93--108, 1969.
+    \item IBM. \emph{ILOG CP Optimizer User's Manual}; \emph{DOcplex documentation}.
+    \item Google. \emph{OR-Tools CP-SAT solver documentation}.
+  \end{itemize}
 \end{frame}
 
 \end{document}

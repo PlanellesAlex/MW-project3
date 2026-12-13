@@ -45,6 +45,7 @@
     <span class="tag">Modelling Workshop &middot; Master's project</span>
     <h1>Scheduling Construction Projects</h1>
     <p class="sub">From a vague statement to a solved RCPSP</p>
+    <p class="sub">Alex Planelles &middot; Guillem Sans &middot; August Ramberg-Gomez</p>
     <p style="margin-top:auto">MIP &nbsp;&middot;&nbsp; CP Optimizer &nbsp;&middot;&nbsp; OR-Tools CP-SAT</p>
   </section>
 
@@ -62,27 +63,23 @@
     <h2>Turning vagueness into a specification</h2>
     <div class="cols">
       <div class="col">
-        <p><b>Order of the questions</b></p>
-        <ul>
-          <li>Purpose and user of the schedule</li>
-          <li>What is a project? Tasks, durations, preemption?</li>
-          <li>Precedences and deadlines</li>
-          <li>Resources: types, capacities, renewability</li>
-          <li>Demands, execution modes, calendars</li>
-          <li>What does &ldquo;best&rdquo; mean?</li>
-          <li>Data, scale, output, validation</li>
-        </ul>
+        <p><b>Three stages, 13 questions</b></p>
+        <ol>
+          <li><b>Decisions and goal</b>: what is decided and by whom, one project, tasks and durations, preemption, what &ldquo;best&rdquo; means</li>
+          <li><b>Restrictions</b>: precedences, resource types and renewability, demands and modes, capacities, calendars</li>
+          <li><b>Remaining assumptions</b>: time model, data format and scale, output and validation, side constraints, deployment</li>
+        </ol>
+        <p class="sub">The report&rsquo;s table lists every question with its dependencies and the part of the specification it produces.</p>
       </div>
       <div class="col">
         <p><b>Why this order</b></p>
         <ul>
-          <li>The objective depends on the project structure.</li>
+          <li>Purpose &rarr; object &rarr; constraints &rarr; objective.</li>
           <li>Resource questions only make sense once tasks exist.</li>
           <li>Calendars depend on resources and tasks.</li>
-          <li>Solver and time limit depend on scale.</li>
+          <li>Data, solver and time limit depend on scale.</li>
           <li>Output depends on the decision the user makes.</li>
         </ul>
-        <p class="sub">Each answer narrows the later questions; asking them in the other order would produce irrelevant or unanswerable questions.</p>
       </div>
     </div>
   </section>
@@ -105,6 +102,8 @@
           <li><code>S_i</code> start time (or <code>x_i,t</code> start indicators)</li>
           <li><code>F_i = S_i + p_i</code> finish</li>
           <li><code>C_max = max_i F_i</code> makespan</li>
+          <li><code>A(t)</code> tasks in progress at <code>t</code></li>
+          <li><code>u_r(t)</code> resource usage of <code>A(t)</code></li>
         </ul>
       </div>
     </div>
@@ -129,11 +128,12 @@
   <section class="slide">
     <h2>What had to be fixed / completed</h2>
     <ul>
-      <li><b>MIP resource constraint</b>: the skeleton summed starts <code>[t, t+p_i-1]</code> instead of tasks active at <code>t</code> (<code>[t-p_i+1, t]</code>). Not equivalent when durations differ.</li>
+      <li><b>MIP resource constraint</b>: the skeleton summed starts <code>[t, t+p_i-1]</code> instead of tasks active at <code>t</code> (<code>[t-p_i+1, t]</code>). Not equivalent when durations differ; start variables are now also limited to <code>t &le; H - p_i</code>.</li>
       <li><b>CP Optimizer</b>: intervals, precedences, pulse-based resource profiles, makespan objective.</li>
       <li><b>OR-Tools</b>: the skeleton used CP Optimizer functions that do not exist in OR-Tools &mdash; rewritten with <code>NewIntervalVar</code>, <code>AddCumulative</code>, <code>Minimize</code>.</li>
       <li><b>Validation</b>: every schedule checked for precedences, resource capacity, horizon and objective consistency.</li>
       <li><b>Open-source MIP baseline</b>: the free CPLEX edition refuses even j30 (4930 variables &gt; 1000).</li>
+      <li><b>Pipeline</b>: unified result format, parallel and resumable experiment runner, analysis of tables and figures.</li>
     </ul>
   </section>
 
@@ -145,6 +145,7 @@
       <div class="pill"><b>Metrics</b><br>feasible %, optimal %, gap, runtime, validity</div>
     </div>
     <ul style="margin-top:1em">
+      <li>Gaps normalised to <code>(UB-LB)/UB</code> (OR-Tools reports an absolute gap, CP Optimizer a relative one).</li>
       <li>One thread/worker per run, no warm starts, default solver settings.</li>
       <li>Reference gap against the best objective found for each instance (no optimal values shipped).</li>
       <li>Every result validated independently of the solver.</li>
@@ -164,7 +165,7 @@
       <tr><td>120 s &middot; j90</td><td>0</td><td>100</td><td>100</td></tr>
       <tr><td>120 s &middot; j120</td><td>0</td><td>90</td><td>80</td></tr>
     </table>
-    <p class="sub">All CP runs found a feasible solution; all 171 feasible schedules were valid.
+    <p class="sub">All CP runs found a feasible solution; all 171 feasible schedules (160 CP + 11 MIP) were valid.
       CP: 37/40 optimal at 10 s, 39/40 (CP Optimizer) and 38/40 (CP-SAT) at 120 s.</p>
   </section>
 
@@ -227,6 +228,36 @@
       <li>Guarantees a feasible schedule for all precedences and resources.</li>
       <li>Optimises the project finish time and quantifies the remaining gap.</li>
       <li>Re-plans in seconds for what-if scenarios; a human cannot.</li>
+    </ul>
+  </section>
+
+  <section class="slide">
+    <h2>Limitations and extensions</h2>
+    <ul>
+      <li>10 instances per set (the first of each PSPLIB set), one run per configuration; 120 s is short for j120.</li>
+      <li>No PSPLIB optimal values shipped: the reference gap uses the best objective found; the optimal percentages are still proven.</li>
+      <li>MIP is represented by HiGHS; a commercial MIP could solve more, but the scaling gap is a property of the time-indexed formulation.</li>
+    </ul>
+    <p style="margin-top:.8em"><b>Natural extensions</b>: stochastic durations, multi-mode tasks, multi-project scheduling, cost or tardiness objectives, heterogeneous calendars.</p>
+  </section>
+
+  <section class="slide">
+    <h2>Conclusion</h2>
+    <ul>
+      <li>From one vague sentence to a formally specified, validated and benchmarked tool.</li>
+      <li>Time-indexed MIP does not scale; CP does, and CP-SAT is the best free option.</li>
+      <li>The calendar extension is a reporting issue for a uniform calendar and a genuine modelling extension otherwise.</li>
+    </ul>
+    <p class="big" style="margin-top:1em">Questions?</p>
+  </section>
+
+  <section class="slide">
+    <h2>References (backup)</h2>
+    <ul class="sub">
+      <li>R. Kolisch and A. Sprecher. PSPLIB &mdash; A project scheduling problem library. <i>EJOR</i> 96(1):205&ndash;216, 1997.</li>
+      <li>A. A. B. Pritsker, L. J. Watters and P. M. Wolfe. Multi-project scheduling with limited resources. <i>Management Science</i> 16(1):93&ndash;108, 1969.</li>
+      <li>IBM. <i>ILOG CP Optimizer User&rsquo;s Manual</i>; <i>DOcplex documentation</i>.</li>
+      <li>Google. <i>OR-Tools CP-SAT solver documentation</i>.</li>
     </ul>
   </section>
 
